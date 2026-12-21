@@ -547,7 +547,8 @@ export function registerTools(server: McpServer, config: AdoSearchConfig): void 
 
   server.tool(
     "ado_create",
-    "Create a new work item in Azure DevOps",
+    "Create a new work item in Azure DevOps. #ID in the description, acceptance criteria or any HTML field " +
+      "becomes a work item mention and adds a Related link to that item, as in the web UI.",
     {
       type: z.string().describe("Work item type (Bug, User Story, Task, Epic, Feature)"),
       title: z.string().describe("Work item title"),
@@ -566,6 +567,13 @@ export function registerTools(server: McpServer, config: AdoSearchConfig): void 
         .record(z.string(), z.string())
         .optional()
         .describe("Additional ADO fields as key-value pairs"),
+      resolve_mentions: z
+        .boolean()
+        .optional()
+        .describe(
+          "Set false to leave #ID as plain text (default true). With it on, a #ID that names no work item " +
+            "aborts the write; write &#35; for a literal #.",
+        ),
     },
     async (params) => {
       const args = ["create", "--type", params.type, "--title", params.title];
@@ -578,6 +586,7 @@ export function registerTools(server: McpServer, config: AdoSearchConfig): void 
       if (params.priority != null) args.push("--priority", String(params.priority));
       if (params.story_points != null) args.push("--story-points", String(params.story_points));
       if (params.parent != null) args.push("--parent", String(params.parent));
+      args.push(params.resolve_mentions === false ? "--no-mentions" : "--strict-mentions");
       if (params.fields) {
         for (const [key, value] of Object.entries(params.fields)) {
           args.push("--field", `${key}=${value}`);
@@ -602,7 +611,8 @@ export function registerTools(server: McpServer, config: AdoSearchConfig): void 
 
   server.tool(
     "ado_update",
-    "Update an existing work item in Azure DevOps",
+    "Update an existing work item in Azure DevOps. #ID in the description, acceptance criteria or any HTML field " +
+      "becomes a work item mention and adds a Related link to that item, as in the web UI.",
     {
       work_item_id: z.number().int().describe("Work item ID to update"),
       title: z.string().optional().describe("New title"),
@@ -620,9 +630,17 @@ export function registerTools(server: McpServer, config: AdoSearchConfig): void 
         .record(z.string(), z.string())
         .optional()
         .describe("Additional ADO fields as key-value pairs"),
+      resolve_mentions: z
+        .boolean()
+        .optional()
+        .describe(
+          "Set false to leave #ID as plain text (default true). With it on, a #ID that names no work item " +
+            "aborts the write; write &#35; for a literal #.",
+        ),
     },
     async (params) => {
       const args = ["update", String(params.work_item_id)];
+      args.push(params.resolve_mentions === false ? "--no-mentions" : "--strict-mentions");
       if (params.title) args.push("--title", params.title);
       if (params.state) args.push("--state", params.state);
       if (params.reason) args.push("--reason", params.reason);
@@ -656,7 +674,8 @@ export function registerTools(server: McpServer, config: AdoSearchConfig): void 
 
   server.tool(
     "ado_add_comment",
-    "Add a comment to a work item. Tag people with @Display Name or @email; each tag becomes an ADO mention that notifies the person.",
+    "Add a comment to a work item. Tag people with @Display Name or @email; each tag becomes an ADO mention that notifies the person. " +
+      "#ID (e.g. #12345) becomes a work item mention and adds a Related link to that item, as in the web UI.",
     {
       work_item_id: z.number().int().describe("Work item ID"),
       text: z
@@ -665,13 +684,14 @@ export function registerTools(server: McpServer, config: AdoSearchConfig): void 
         .describe(
           "Comment text (HTML supported). Tag people with @Display Name or @email, e.g. " +
             '"@Jane Doe (CTR), please retest"; a tag may start the text. If a tag is unknown or ' +
-            "names several people, nothing is posted and the error lists the candidates. " +
-            "Write &#64; for a literal @.",
+            "names several people, nothing is posted and the error lists the candidates. #ID mentions a work " +
+            "item and links it; a #ID that names no work item also blocks the post. Write &#64; for a literal @ " +
+            "and &#35; for a literal #.",
         ),
       resolve_mentions: z
         .boolean()
         .optional()
-        .describe("Set false to post the text as-is without converting @tags to mentions (default true)"),
+        .describe("Set false to post the text as-is without converting @tags or #IDs to mentions (default true)"),
     },
     async (params) => {
       try {
@@ -690,7 +710,7 @@ export function registerTools(server: McpServer, config: AdoSearchConfig): void 
 
   server.tool(
     "ado_edit_comment",
-    "Replace the text of an existing comment on a work item. Get the comment id from ado_list_comments. @tags become mentions as in ado_add_comment.",
+    "Replace the text of an existing comment on a work item. Get the comment id from ado_list_comments. @tags and #IDs become mentions as in ado_add_comment, and a newly mentioned work item gets a Related link.",
     {
       work_item_id: z.number().int().describe("Work item ID"),
       comment_id: z.number().int().describe("Comment ID (shown by ado_list_comments)"),
@@ -699,13 +719,13 @@ export function registerTools(server: McpServer, config: AdoSearchConfig): void 
         .min(1)
         .describe(
           "New comment text (HTML supported); replaces the whole comment. @tags work as in " +
-            "ado_add_comment; if a tag is unknown or names several people, nothing is changed. " +
-            "Write &#64; for a literal @.",
+            "ado_add_comment; if a tag is unknown or names several people, or a #ID names no work item, " +
+            "nothing is changed. Write &#64; for a literal @ and &#35; for a literal #.",
         ),
       resolve_mentions: z
         .boolean()
         .optional()
-        .describe("Set false to save the text as-is without converting @tags to mentions (default true)"),
+        .describe("Set false to save the text as-is without converting @tags or #IDs to mentions (default true)"),
     },
     async (params) => {
       try {
